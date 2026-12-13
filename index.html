@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#15171a">
+<title>ZeTime Connect</title>
+<meta name="description" content="Unofficial web tool to connect a MyKronoz ZeTime watch over Bluetooth, read its info and set the time.">
+<style>
+:root{--bg:#15171a;--card:#1f2226;--line:#2e3238;--ink:#f1efe9;--dim:#9a9fa6;--gold:#d9b45a;--ok:#7fd49a;--bad:#ff8a7a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+ padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto}
+h1{font-size:30px;line-height:1.1;margin:20px 0 4px}
+h2{font-size:19px;margin:0 0 10px}
+p{margin:0 0 10px}
+.dim{color:var(--dim);font-size:15px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+button{appearance:none;width:100%;min-height:52px;border:0;border-radius:14px;font:600 17px/1.2 inherit;font-family:inherit;padding:12px 16px;margin:6px 0;color:#15171a;background:var(--gold);cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.hero{display:flex;gap:16px;align-items:center}
+.hero svg{flex:none;width:112px;height:112px}
+.status{display:flex;align-items:center;gap:8px;font-weight:600}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--dim);flex:none}
+.dot.on{background:var(--ok)}.dot.err{background:var(--bad)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
+dt{color:var(--dim)}dd{margin:0;font-size:15px;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.big{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.warn{background:#3a2a1a;border-color:#6b4a22}
+ol{margin:0;padding-left:20px}li{margin:4px 0}
+#log{font:12px/1.45 ui-monospace,Menlo,monospace;background:#0e0f11;border-radius:10px;padding:10px;height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#c9ccd1}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+.msg{min-height:24px;font-weight:600}
+.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>ZeTime Connect</h1>
+<p class="dim">Test version 1: connect, read watch info, set the time. Uses the Bluetooth protocol documented by the Gadgetbridge project.</p>
+
+<section class="warn" id="nobt" hidden>
+<h2>This browser has no Bluetooth access</h2>
+<p>Safari and Chrome on iPhone can't talk to Bluetooth devices. Open this same page in the <b>Bluefy – Web BLE Browser</b> app instead.</p>
+</section>
+
+<section>
+<div class="hero">
+<svg viewBox="0 0 100 100" aria-label="Phone time">
+<circle cx="50" cy="50" r="46" fill="#0e0f11" stroke="#d9b45a" stroke-width="3"/>
+<g id="ticks" stroke="#9a9fa6" stroke-width="2"></g>
+<line id="hh" x1="50" y1="50" x2="50" y2="28" stroke="#d9b45a" stroke-width="5" stroke-linecap="round"/>
+<line id="mh" x1="50" y1="50" x2="50" y2="14" stroke="#f1efe9" stroke-width="3" stroke-linecap="round"/>
+<circle cx="50" cy="50" r="4" fill="#d9b45a"/>
+</svg>
+<div>
+<div class="status"><span class="dot" id="dot"></span><span id="state">Not connected</span></div>
+<div class="big" id="now">--:--:--</div>
+<div class="dim">Phone time</div>
+</div>
+</div>
+<button id="connect">Connect to watch</button>
+<button id="disconnect" class="alt" hidden>Disconnect</button>
+<div class="msg" id="msg"></div>
+</section>
+
+<section>
+<h2>Watch info</h2>
+<dl>
+<dt>Name</dt><dd id="i-name">–</dd>
+<dt>Serial number</dt><dd id="i-serial">–</dd>
+<dt>Firmware</dt><dd id="i-fw">–</dd>
+<dt>Hardware</dt><dd id="i-hw">–</dd>
+<dt>Battery</dt><dd id="i-bat">–</dd>
+<dt>Step records stored</dt><dd id="i-steps">–</dd>
+<dt>Sleep records stored</dt><dd id="i-sleep">–</dd>
+<dt>Heart-rate records stored</dt><dd id="i-hr">–</dd>
+</dl>
+<button id="refresh" class="alt" disabled>Read info again</button>
+</section>
+
+<section>
+<h2>Set the time</h2>
+<p class="dim">Sends your iPhone's current time and time zone to the watch. If the hands don't follow, run the watch's own Settings › Time › Calibration afterwards.</p>
+<button id="settime" disabled>Set watch to phone time</button>
+</section>
+
+<section>
+<details open>
+<summary>Before connecting</summary>
+<ol class="dim">
+<li>Delete or force-quit the old ZeTime / MyKronoz app so it doesn't hold the connection.</li>
+<li>Keep Bluetooth on and the watch close to the phone.</li>
+<li>If the watch shows an "install the app" animation, it won't connect. Long-press the middle button (crown) to skip it.</li>
+<li>If connecting fails, go to iPhone Settings › Bluetooth, tap ⓘ next to the ZeTime and choose "Forget This Device", then try again.</li>
+</ol>
+</details>
+</section>
+
+<section>
+<h2>Connection log</h2>
+<p class="dim">If something fails, tap Copy log and paste it to Claude.</p>
+<div id="log"></div>
+<button id="copy" class="alt">Copy log</button>
+</section>
+
+<p class="dim">Unofficial tool, not made by or affiliated with MyKronoz. Bluetooth protocol details come from the open-source <a href="https://gadgetbridge.org/gadgets/wearables/mykronoz" style="color:var(--gold)">Gadgetbridge</a> project.</p>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const SERVICES = [0x6006, 0x7006, 0x180d];
+const UUID = n => '0000' + n.toString(16).padStart(4,'0') + '-0000-1000-8000-00805f9b34fb';
+const CH = {write:UUID(0x8001), ack:UUID(0x8002), reply:UUID(0x8003), notify:UUID(0x8004)};
+const PRE = 0x6f, END = 0x8f, REQ = 0x70, SEND = 0x71;
+const CMD = {watchId:0x02, version:0x03, time:0x04, battery:0x08, avail:0x52};
+
+let dev = null, chr = {}, buf = [], expect = 0, waiter = null, busy = false;
+
+/* ---------- log ---------- */
+const lines = [];
+const hex = a => Array.from(a, b => b.toString(16).padStart(2,'0')).join(' ');
+function log(t){
+  const d = new Date();
+  const s = d.toTimeString().slice(0,8) + ' ' + t;
+  lines.push(s); if (lines.length > 600) lines.shift();
+  const el = $('log'); el.textContent = lines.join('\n'); el.scrollTop = el.scrollHeight;
+}
+function msg(t, kind){ const m = $('msg'); m.textContent = t; m.className = 'msg ' + (kind||''); }
+function setState(t, kind){ $('state').textContent = t; $('dot').className = 'dot ' + (kind||''); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- clock ---------- */
+{
+  let t = '';
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, r1 = i % 3 ? 40 : 36;
+    t += `<line x1="${50+r1*Math.sin(a)}" y1="${50-r1*Math.cos(a)}" x2="${50+43*Math.sin(a)}" y2="${50-43*Math.cos(a)}"/>`;
+  }
+  $('ticks').innerHTML = t;
+}
+function tick(){
+  const d = new Date();
+  $('now').textContent = d.toTimeString().slice(0,8);
+  const m = d.getMinutes() + d.getSeconds()/60, h = (d.getHours()%12) + m/60;
+  $('mh').setAttribute('transform', `rotate(${m*6} 50 50)`);
+  $('hh').setAttribute('transform', `rotate(${h*30} 50 50)`);
+}
+tick(); setInterval(tick, 1000);
+
+/* ---------- protocol helpers ---------- */
+function frame(subject, type, payload){
+  const n = payload.length;
+  return new Uint8Array([PRE, subject, type, n & 0xff, (n >> 8) & 0xff, ...payload, END]);
+}
+async function writeChunk(c, data){
+  if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) await c.writeValueWithoutResponse(data);
+  else if (c.writeValueWithResponse) await c.writeValueWithResponse(data);
+  else await c.writeValue(data);
+}
+async function send(bytes){
+  log('→ ' + hex(bytes));
+  for (let i = 0; i < bytes.length; i += 20) {
+    await writeChunk(chr.write, bytes.slice(i, i + 20));
+    await sleep(40);
+  }
+  await writeChunk(chr.ack, new Uint8Array([0x03]));   // "validate" write, as Gadgetbridge does
+  await sleep(40);
+}
+function waitFor(subject, ms = 4000){
+  return new Promise(resolve => {
+    const t = setTimeout(() => { waiter = null; resolve(null); }, ms);
+    waiter = { subject, done: m => { clearTimeout(t); waiter = null; resolve(m); } };
+  });
+}
+async function request(subject, payload, ms){
+  const p = waitFor(subject, ms);
+  await send(frame(subject, REQ, payload));
+  const m = await p;
+  if (!m) log('   (no reply for 0x' + subject.toString(16) + ')');
+  return m;
+}
+
+/* reassemble 20-byte notification chunks into full messages */
+function onData(e, from){
+  const v = new Uint8Array(e.target.value.buffer.slice(e.target.value.byteOffset, e.target.value.byteOffset + e.target.value.byteLength));
+  log('← [' + from + '] ' + hex(v));
+  if (!buf.length) {
+    if (v[0] !== PRE || v.length < 5) { log('   (chunk without start byte, ignored)'); return; }
+    expect = (v[3] | (v[4] << 8)) + 6;
+  }
+  buf.push(...v);
+  if (buf.length < expect) return;
+  const m = new Uint8Array(buf.slice(0, expect));
+  buf = []; expect = 0;
+  if (m[m.length - 1] !== END) { log('   (message end byte missing)'); return; }
+  handle(m);
+}
+const ascii = a => new TextDecoder().decode(a).replace(/\0/g,'').trim();
+const u16 = (m, i) => m[i] | (m[i+1] << 8);
+function handle(m){
+  const s = m[1], payload = m.slice(5, m.length - 1);
+  if (s === CMD.watchId) $('i-serial').textContent = ascii(payload) || '–';
+  else if (s === CMD.version) {
+    const txt = ascii(payload.slice(1));
+    if (payload[0] === 5) $('i-fw').textContent = txt; else $('i-hw').textContent = txt;
+  }
+  else if (s === CMD.battery) $('i-bat').textContent = payload[0] + '%';
+  else if (s === CMD.avail && payload.length >= 6) {
+    $('i-steps').textContent = u16(m,5); $('i-sleep').textContent = u16(m,7); $('i-hr').textContent = u16(m,9);
+  }
+  if (waiter && waiter.subject === s) waiter.done(m);
+}
+
+/* ---------- actions ---------- */
+async function findChar(server, uuid){
+  for (const s of [0x6006, 0x7006]) {
+    try { const svc = await server.getPrimaryService(s); return await svc.getCharacteristic(uuid); } catch (e) {}
+  }
+  throw new Error('Characteristic ' + uuid.slice(4,8) + ' not found');
+}
+async function connect(){
+  if (!navigator.bluetooth) { $('nobt').hidden = false; msg('No Bluetooth in this browser.', 'bad'); return; }
+  try {
+    msg('Choose your ZeTime in the list…');
+    dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    $('i-name').textContent = dev.name || '(no name)';
+    log('Selected: ' + (dev.name || '?') + ' ' + dev.id);
+    dev.addEventListener('gattserverdisconnected', onDisconnect);
+    setState('Connecting…'); msg('');
+    const server = await dev.gatt.connect();
+    log('GATT connected');
+    try {
+      const list = await server.getPrimaryServices();
+      log('Services: ' + list.map(s => s.uuid.slice(4,8)).join(', '));
+    } catch (e) { log('Could not list services: ' + e.message); }
+    for (const k of Object.keys(CH)) {
+      chr[k] = await findChar(server, CH[k]);
+      const p = chr[k].properties;
+      log(k + ' ' + CH[k].slice(4,8) + ': ' + ['read','write','writeWithoutResponse','notify','indicate'].filter(x => p[x]).join('/'));
+    }
+    await chr.ack.startNotifications();    chr.ack.addEventListener('characteristicvaluechanged', e => onData(e, '8002'));
+    await chr.notify.startNotifications(); chr.notify.addEventListener('characteristicvaluechanged', e => onData(e, '8004'));
+    log('Notifications on');
+    setState('Connected', 'on');
+    $('connect').hidden = true; $('disconnect').hidden = false;
+    $('refresh').disabled = false; $('settime').disabled = false;
+    await readInfo();
+  } catch (e) {
+    log('Error: ' + e.name + ': ' + e.message);
+    if (e.name === 'NotFoundError') { msg('No watch chosen.'); setState('Not connected'); }
+    else { msg('Could not connect: ' + e.message, 'bad'); setState('Connection failed', 'err'); }
+  }
+}
+async function readInfo(){
+  if (busy) return; busy = true; msg('Reading watch info…');
+  try {
+    const a = await request(CMD.watchId, [0x00]);
+    await request(CMD.version, [0x05]);
+    await request(CMD.version, [0x02]);
+    await request(CMD.battery, [0x00]);
+    await request(CMD.avail, [0x00]);
+    msg(a ? 'Watch info read.' : 'The watch did not answer. Copy the log and send it to Claude.', a ? 'ok' : 'bad');
+  } catch (e) { log('Error: ' + e.message); msg('Error: ' + e.message, 'bad'); }
+  busy = false;
+}
+async function setTime(){
+  if (busy) return; busy = true;
+  try {
+    const d = new Date(), y = d.getFullYear();
+    const off = -d.getTimezoneOffset();               // minutes, includes summer time
+    const tzH = Math.trunc(off / 60), tzM = Math.abs(off % 60);
+    const payload = [y & 0xff, y >> 8, d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds(),
+      0x00,               // 24h flag (as Gadgetbridge sends it)
+      0x00,               // "SetTime after calibration" (Gadgetbridge sends 0)
+      0x01,               // unit
+      tzH & 0xff, tzM];
+    msg('Sending time…');
+    await send(frame(CMD.time, SEND, payload));
+    await sleep(800);
+    msg('Time sent: ' + d.toTimeString().slice(0,8) + '. Check the watch.', 'ok');
+  } catch (e) { log('Error: ' + e.message); msg('Error: ' + e.message, 'bad'); }
+  busy = false;
+}
+function onDisconnect(){
+  log('Disconnected'); setState('Disconnected'); chr = {}; buf = [];
+  $('connect').hidden = false; $('connect').textContent = 'Reconnect'; $('disconnect').hidden = true;
+  $('refresh').disabled = true; $('settime').disabled = true;
+}
+
+$('connect').addEventListener('click', connect);
+$('disconnect').addEventListener('click', () => { if (dev && dev.gatt.connected) dev.gatt.disconnect(); });
+$('refresh').addEventListener('click', readInfo);
+$('settime').addEventListener('click', setTime);
+$('copy').addEventListener('click', async () => {
+  const text = 'ZeTime Connect log\n' + navigator.userAgent + '\n' + lines.join('\n');
+  try { await navigator.clipboard.writeText(text); msg('Log copied.', 'ok'); }
+  catch (e) {
+    const r = document.createRange(); r.selectNodeContents($('log'));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    msg('Copy blocked — the log is selected, use the Copy menu.', 'bad');
+  }
+});
+if (!navigator.bluetooth) $('nobt').hidden = false;
+log('Page loaded. Bluetooth API: ' + (navigator.bluetooth ? 'available' : 'missing'));
+}
+</script>
+</body>
+</html>
